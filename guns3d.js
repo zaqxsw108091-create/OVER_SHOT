@@ -282,5 +282,7 @@ const Guns3D = (() => {
              scale: FP3D.pxPerM(ctx, at(D.muzzle)[2]) };
   }
 
-  return { load, draw, RIFLE, SNIPER, get ready(){ return st.ready && FP3D.ready; }, get failed(){ return st.failed; } };
+  // 3인칭 영웅(heroes3d.js)이 같은 총 모델을 쓰도록 부품을 내줌
+  const parts = () => st.ready ? { rifle:{ body:st.rifle.body, mag:st.rifle.mag, missile:st.rifle.missile, tex:st.rifle.tex }, sniper:{ body:st.sniper.body, mag:st.sniper.mag, bolt:st.sniper.bolt, tex:st.sniper.tex } } : null;
+  return { load, draw, parts, RIFLE, SNIPER, get ready(){ return st.ready && FP3D.ready; }, get failed(){ return st.failed; } };
 })();

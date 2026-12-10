@@ -26,6 +26,7 @@
 영웅 선택 화면에서 고릅니다(`modes.js`). 최고 기록은 영웅·모드별로 저장됩니다.
 - **웨이브 디펜스** — 8웨이브, 마지막은 보스. 적은 네 종류: 보병(소총), 돌격병(빠른 근접), 중장병(느리고 단단하고 아픔), 보스 워로드. 보스는 체력 66%·33%에서 증원을 부르고, 붉은 원으로 예고한 뒤 폭격합니다. 웨이브가 끝날 때마다 강화 3개 중 1개를 고릅니다(화력·공격 속도·최대 체력·이동 속도·스킬 재사용·방어·처치 시 회복).
 - **거점 점령 4:4** — 플레이어 + AI 아군 3명(고르지 않은 세 영웅. 타이탄·카게는 붙어서 싸우고, 스파크는 연사, 메디카는 저격하며 치료) 대 적 4명. 제한 시간 안에 거점 A → B → C를 차례로 점령하며, 점령할 때마다 시간이 늘어납니다. 거점 안에 적이 한 명이라도 있으면 진행이 멈춥니다. 쓰러져도 다시 투입됩니다.
+  - 아군은 로봇이 아니라 **실제 영웅의 전신 3D 모델**(`heroes3d.js`, 캐릭터 설정화를 따라 코드로 빚음)로 나옵니다. 스파크의 검정·노랑 재킷과 연료통, 카게의 옻칠 갑옷과 뿔 달린 투구, 타이탄의 회색 강화 갑옷과 태극기, 메디카의 흰 코트와 떠다니는 치료 드론. 1인칭과 같은 무기 모델을 들고, 발이 바닥에 닿게 걷고, 겨누고, 반동·휘두르기 동작을 하며, 플레이어와 **같은 스킬**을 씁니다: 타이탄은 육각 방벽을 세워 둘레 아군(플레이어 포함)이 받는 피해를 30%로 줄이고, 스파크는 미사일, 메디카는 둘레 회복, 카게는 거합 돌진 베기. 팔은 무기 손잡이를 쥐도록 2관절 계산(IK)으로 따라갑니다.
 - **자유 생존** — 원래의 끝없는 모드.
 
 적과 아군은 목표 칸마다 한 번 계산해 두는 거리 지도(너비 우선 탐색)로 길을 찾고, 길이 트여 있으면 곧게 걸으며, 서로 겹치지 않게 밀어냅니다.
@@ -127,6 +128,7 @@ OVER_SHOT/
 ├── fp3d.js           # Shared first-person 3D engine (shape builder, PBR shader, hands, IK arms)
 ├── guns3d.js         # Spark rifle + Medica sniper (3D, built in code)
 ├── world3d.js        # 3D map renderer (neon city, lights, reflections, sky, enemy robots)
+├── heroes3d.js       # AI teammates as full-body 3D heroes (models, animation, IK arms)
 ├── titan3d.js        # Titan 3D hammer + gauntlet arms + hex shield (WebGL2, shapes built in code)
 ├── kage3d.js         # Kage 3D katana + arms renderer (WebGL2, first-person perspective)
 ├── assets/models/
@@ -144,6 +146,7 @@ OVER_SHOT/
 - `fp3d.js` — 1인칭 3D 장비 공용 엔진: 형태 빚기, 금속 셰이더, 쥔 물건 굵기에 맞춰 감기는 장갑 손, 2관절 팔 계산
 - `guns3d.js` — 스파크의 소총 RAZOR-FX와 메디카의 저격총 LUX-VALOR (코드로 빚은 3D 모델)
 - `world3d.js` — 3D 맵 표시기: 네온 도시, 점광원 16개, 젖은 노면 반사, 노을 하늘, 3D 적 로봇
+- `heroes3d.js` — 아군 영웅 4명의 전신 3D 모델과 동작(걷기·겨눔·공격·스킬·쓰러짐), 무기 손잡이를 쥐는 팔 계산
 - `titan3d.js` — 타이탄의 3D 망치·장갑 두 팔·육각 방어막을 그리는 WebGL2 표시기 (형태를 코드로 직접 빚음, 2관절 팔 계산, 외부 라이브러리 없음)
 - `kage3d.js` — 카게의 3D 칼과 두 팔을 그리는 작은 WebGL2 표시기 (GLB 읽기 + 금속 셰이더 + 1인칭 원근, 외부 라이브러리 없음)
 - `assets/models/kage_blade.glb` — 카게 칼 3D 모델 (텍스처를 2048px에서 1024px로 줄임)

@@ -345,7 +345,8 @@ void main(){
 
   // 한 화면 그리기: 하늘 → 도시 → 로봇.  cam = {x, y, ang}
   //  bots = [{x, y, flash(0~1), fall(0~1), dir, scale, tint:[r,g,b], blue(아군), face(보는 방향 각도 — 없으면 플레이어를 봄)}]
-  function render(ctx, cam, time, bots){
+  // extra: 영웅 부품 [{m, R(맵 축 열 3개), T:[x, 높이, y], tex, E}] — 같은 깊이 버퍼에 그림
+  function render(ctx, cam, time, bots, extra){
     if (!st.ready || !st.mesh) return false;
     const [gl, W, H] = FP3D.begin(ctx), pr = proj(W, H); st.W = W; st.H = H;
     const V = viewRot(cam.ang), eye = [cam.x, EYE, cam.y], f = [Math.cos(cam.ang), 0, Math.sin(cam.ang)], r = [-Math.sin(cam.ang), 0, Math.cos(cam.ang)];
@@ -390,6 +391,21 @@ void main(){
         gl.drawArrays(gl.TRIANGLES, 0, m.count);
       }
     }
+    if (extra && extra.length){
+      const P = FP3D.st, u = P.u;
+      gl.useProgram(P.prog); gl.uniform4fv(u.uProj, pr); gl.uniform3f(u.uFront, 0.5, 0.25, 0.45); gl.uniform1i(u.uTex, 0); gl.uniform1f(u.uFlash, 0);
+      let lastE = null, lastTex = null;
+      for (const it of extra){
+        if (it.E !== lastE){ const E = new Float32Array(8).fill(1); it.E.forEach((v, i) => E[i] = v); gl.uniform1fv(u.uE, E); lastE = it.E; }
+        const tex = it.tex || P.white; if (tex !== lastTex){ gl.bindTexture(gl.TEXTURE_2D, tex); lastTex = tex; }
+        const dl = Math.hypot(it.T[0]-cam.x, it.T[2]-cam.y), k = (1-(1-Math.exp(-dl*0.03))*0.75)*(it.k ?? 1);
+        gl.uniform3f(u.uTint, k, k, k); gl.uniform1f(u.uFlash, it.flash || 0);
+        const M = it.R.map(col => mv(V, col)), Tv = mv(V, [it.T[0]-eye[0], it.T[1]-eye[1], it.T[2]-eye[2]]);
+        gl.bindVertexArray(it.m.vao);
+        gl.uniformMatrix3fv(u.uM, false, [...M[0], ...M[1], ...M[2]]); gl.uniform3fv(u.uT, Tv);
+        gl.drawArrays(gl.TRIANGLES, 0, it.m.count);
+      }
+    }
     gl.bindVertexArray(null);
     ctx.drawImage(FP3D.st.cv, 0, 0);
     return true;
@@ -421,5 +437,17 @@ void main(){
       { E: [1, 0.9+0.3*Math.sin(time*6)], front: [0.25,0.2,0.3], keep: true });
   }
 
-  return { load, setMap, render, project, screenX, botAt, EYE, get ready(){ return st.ready; }, get failed(){ return st.failed; } };
+  // 영웅 부품 묶음을 2D 화면의 정해진 자리에 그리기 (레이캐스팅 미로용, botAt과 같은 방식)
+  //  items: 뿌리 기준(맵 축) 부품 [{m, R, T, tex}], E: 발광 묶음, sx·unitPx·shade: botAt과 같음
+  function itemsAt(ctx, cam, items, E, sx, unitPx, shade, flash){
+    if (!st.ready || unitPx <= 0 || !items.length) return;
+    const W = ctx.canvas.width, H = ctx.canvas.height, pr = FP3D.proj(W, H);
+    const d = pr[1]*H/2/unitPx, xv = (sx/W*2-1)*d/pr[0];
+    if (d < 0.08 || d > 28) return;
+    const V = viewRot(cam.ang), base = [xv, -EYE, -d], k = shade;
+    FP3D.draw(ctx, items.map(it => { const t = mv(V, it.T); return { m: it.m, tex: it.tex, R: it.R.map(col => mv(V, col)), T: [base[0]+t[0], base[1]+t[1], base[2]+t[2]], tint: [k,k,k], flash: flash || 0 }; }),
+      { E, front: [0.25,0.2,0.3], keep: true });
+  }
+
+  return { load, setMap, render, project, screenX, botAt, itemsAt, EYE, get ready(){ return st.ready; }, get failed(){ return st.failed; } };
 })();
