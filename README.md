@@ -26,6 +26,7 @@
 Picked on the hero-select screen (`modes.js`); best results are stored per hero and mode.
 - **Wave Defense** — 8 waves, the last one a boss. Enemies come in four kinds: grunt (rifle), runner (fast melee), heavy (slow, tough, hits hard) and the Warlord boss, which calls reinforcements at 66% / 33% health and shells the ground with telegraphed red circles. After each wave you pick 1 of 3 upgrades (damage, fire rate, max health, speed, skill cooldown, armor, heal-on-kill).
 - **Point Capture 4 vs 4** — you plus three AI teammates (the three heroes you did not pick, each with its own role: Titan and Kage fight up close, Spark sprays, Medica snipes and heals) against four enemies. Capture points A → B → C in order before the clock runs out; each capture adds time. A point only advances while no enemy stands on it. Everyone respawns, so a death is a setback, not the end.
+  - Teammates are drawn as **full-body 3D models of the real heroes** (`heroes3d.js`, built in code from the character art): Spark's black-and-yellow jacket and fuel tanks, Kage's lacquered armor and horned helmet, Titan's grey power armor with the Korean flag, Medica's white coat and floating med drone. They carry the same first-person weapon models (the rifle, sniper and hammer meshes are shared), walk with planted feet, aim, recoil, swing, and use the **same skills** as the player: Titan raises a hex barrier that cuts damage to nearby teammates (you included) to 30%, Spark fires missiles, Medica heals everyone around her, Kage dashes with an iai cut. Arms follow the weapon grips with two-bone IK.
 - **Free Survival** — the original endless mode.
 
 Enemies and teammates find their way with a breadth-first distance field per goal cell (cached, since the map never changes), walk straight when the line is clear, and keep apart with a simple separation pass.
@@ -125,6 +126,7 @@ OVER_SHOT/
 ├── fp3d.js           # Shared first-person 3D engine: shape builder, PBR shader, gloved hands, two-bone IK arms
 ├── guns3d.js         # Spark rifle RAZOR-FX + Medica sniper LUX-VALOR (3D, built in code)
 ├── world3d.js        # 3D map renderer: neon city, point lights, wet-road reflections, sky, 3D enemy robots
+├── heroes3d.js       # Full-body 3D heroes for AI teammates: models, walk/aim/attack/skill animation, IK arms
 ├── titan3d.js        # Titan 3D hammer + gauntlet arms + hex shield (WebGL2, shapes built in code, two-bone IK)
 ├── kage3d.js         # Small WebGL2 renderer for Kage's 3D katana and arms (GLB loader + metal shader + first-person perspective)
 ├── assets/models/

@@ -105,7 +105,8 @@ function modeStart(){
     capZone = 0; capProg = 0; capTimeLeft = CAP.TIME; capState = ''; redQueue = [];
     HEROES.filter(h => h.id !== hero.id).forEach((h, i) => {
       const a = { hero:h, name:h.name, x:b[0]+0.5*Math.cos(i*2.1), y:b[1]+0.5*Math.sin(i*2.1), hp:h.hp, maxhp:h.hp, lastShot:0, dead:false, respawnT:0, face:0, blue:true,
-        melee: h.fireMode === 'melee', col:[60,130,235], scale: h.id === 'titan' ? 1.2 : 1 };
+        melee: h.fireMode === 'melee', col:[60,130,235], scale: h.id === 'titan' ? 1.1 : 1,
+        cdEnd: performance.now()+2500+i*1500, skillT:0, skillEnd:0, atkT:0, aimT:0 };
       if (isWall(a.x, a.y)){ a.x = b[0]; a.y = b[1]; }
       allies.push(a);
     });
@@ -247,8 +248,9 @@ function updateEnemies(dt, now){
       }
       if (Math.random() < T.acc){
         const dmg = T.dmg[0]+Math.random()*(T.dmg[1]-T.dmg[0]);
-        if (tgt === player) damagePlayer(dmg);
-        else { tgt.hp -= dmg*CAP.RED_VS_ALLY; tgt.hitT = now; if (tgt.hp <= 0) killAlly(tgt); }
+        const guard = allyBarrier(tgt, now);                 // 아군 타이탄의 방벽 안이면 피해 30%
+        if (tgt === player) damagePlayer(dmg*guard);
+        else { tgt.hp -= dmg*CAP.RED_VS_ALLY*guard; tgt.hitT = now; if (tgt.hp <= 0) killAlly(tgt); }
       }
     }
   }
@@ -264,21 +266,63 @@ const ALLY_KIT = {
 };
 function killAlly(a){
   a.dead = true; a.respawnT = performance.now()+CAP.ALLY_RESPAWN;
-  fxDead.push({ x:a.x, y:a.y, t:performance.now(), dir:Math.random()<0.5?-1:1, blue:true, scale:a.scale, col:a.col });
+  // 쓰러지는 모습: 그 순간의 영웅 자세를 따로 들고 감 (ghost)
+  const ghost = { hero:a.hero, x:a.x, y:a.y, face:a.anim ? a.anim.yaw : a.face, anim: a.anim ? { ...a.anim } : null };
+  fxDead.push({ x:a.x, y:a.y, t:performance.now(), dir:Math.random()<0.5?-1:1, blue:true, scale:a.scale, col:a.col, ghost });
+  a.skillEnd = 0; a.iaiAt = 0; a.anim = null;
   toast(`${a.name} 쓰러짐`, '#ff8a8a');
+}
+// 아군 타이탄의 방벽: 타이탄 자신과 그 둘레 1.9칸 안의 같은 편은 받는 피해 30%
+function allyBarrier(u, now){
+  for (const a of allies) if (!a.dead && a.hero.id === 'titan' && now < a.skillEnd && Math.hypot(u.x-a.x, u.y-a.y) < 1.9) return 0.3;
+  return 1;
+}
+// 아군 스킬 — 플레이어가 쓰는 것과 같은 스킬을 AI가 상황을 보고 씀
+//  타이탄 방벽(3.5초, 둘레 아군 보호) · 스파크 미사일(폭발 범위 피해) · 메디카 회복(3초, 둘레 아군 치료) · 카게 거합(돌진 베기 135)
+function allySkill(a, now, tgt, dist, seenN){
+  if (now < a.cdEnd) return;
+  const id = a.hero.id, h = a.hero;
+  if (id === 'titan' && tgt && dist < 7 && (a.hp < a.maxhp*0.8 || seenN >= 2)){
+    a.skillT = now; a.skillEnd = now+h.abilDur; a.cdEnd = a.skillEnd+h.abilCd;
+  } else if (id === 'spark' && tgt && dist < 9){
+    const dx = tgt.x-a.x, dy = tgt.y-a.y, d = Math.hypot(dx, dy) || 1;
+    missiles.push({ x:a.x+dx/d*0.35, y:a.y+dy/d*0.35, dx:dx/d, dy:dy/d, spd:0.10, alive:true, ally:true });
+    a.skillT = now; a.skillEnd = now+300; a.cdEnd = now+h.abilCd; a.face = Math.atan2(dy, dx);
+  } else if (id === 'medi'){
+    const team = (playerDead ? [] : [player]).concat(allies.filter(u => !u.dead));
+    if (team.some(u => u.hp < u.maxhp*0.6 && Math.hypot(u.x-a.x, u.y-a.y) < 4.5)){ a.skillT = now; a.skillEnd = now+h.abilDur; a.cdEnd = a.skillEnd+h.abilCd; }
+  } else if (id === 'kage' && tgt && dist < 3.2){
+    a.skillT = now; a.skillEnd = now+900; a.cdEnd = now+h.abilCd; a.iaiAt = now+285; a.face = Math.atan2(tgt.y-a.y, tgt.x-a.x);
+  }
 }
 function updateAllies(dt, now){
   const z = curMap.zones[capZone], live = allies.filter(a => !a.dead);
   for (const a of live){
     const K = ALLY_KIT[a.hero.id], sp = a.hero.speed*0.62*dt*0.06;
     const seen = nearestVisible(a, enemies, 10), tgt = seen ? seen.t : null, dist = seen ? seen.d : 1e9;
+    const busy = a.hero.id === 'kage' && now < a.skillEnd;          // 거합 동작 중엔 제자리 (돌진은 그림으로)
     const dz = Math.hypot(a.x-z[0], a.y-z[1]);
-    if (tgt && (a.melee ? dist < 6 : true)){
+    if (busy){}
+    else if (tgt && (a.melee ? dist < 6 : true)){
       if (dist > K.keep) moveToward(a, tgt.x, tgt.y, sp); else a.face = Math.atan2(tgt.y-a.y, tgt.x-a.x);
     } else if (dz > CAP.R*0.6) moveToward(a, z[0]+Math.cos(a.maxhp)*0.5, z[1]+Math.sin(a.maxhp)*0.5, sp);
-    if (tgt && dist < K.range && now-a.lastShot > K.rate){
-      a.lastShot = now; if (!a.melee) shotLine(a, tgt, true);
+    if (tgt && !a.melee){ a.aimT = now; if (dist <= K.keep*1.6) a.face = Math.atan2(tgt.y-a.y, tgt.x-a.x); }
+    if (tgt && !busy && dist < K.range && now-a.lastShot > K.rate){
+      a.lastShot = now; a.atkT = now; a.face = Math.atan2(tgt.y-a.y, tgt.x-a.x);
+      if (!a.melee) shotLine(a, tgt, true);
       if (Math.random() < K.acc){ tgt.hp -= K.dmg; tgt.hitT = now; if (tgt.hp <= 0) killEnemy(tgt, true); }
+    }
+    allySkill(a, now, tgt, dist, enemies.filter(e => Math.hypot(e.x-a.x, e.y-a.y) < 8 && !blockedByWall(a.x, a.y, e.x, e.y)).length);
+    if (a.iaiAt && now >= a.iaiAt){                              // 거합: 발도 순간 앞쪽 부채꼴 2.8칸 안의 적을 벰
+      a.iaiAt = 0; a.iaiFx = now;
+      for (const e of [...enemies]){
+        const dx = e.x-a.x, dy = e.y-a.y, d = Math.hypot(dx, dy); let an = Math.atan2(dy, dx)-a.face;
+        while (an < -Math.PI) an += 2*Math.PI; while (an > Math.PI) an -= 2*Math.PI;
+        if (d < 2.8 && Math.abs(an) < 1.15 && !blockedByWall(a.x, a.y, e.x, e.y)){ e.hp -= 135; e.hitT = now; if (e.hp <= 0) killEnemy(e, true); }
+      }
+    }
+    if (a.hero.id === 'medi' && now < a.skillEnd){                // 회복 스킬: 4.5칸 안의 같은 편을 초당 10.8 치료
+      for (const u of (playerDead ? live : live.concat([player]))) if (Math.hypot(u.x-a.x, u.y-a.y) < 4.5) u.hp = Math.min(u.maxhp, u.hp+HEAL_PER_SEC*dt/1000);
     }
     if (K.heal){                                              // 메디카: 4칸 안에서 가장 다친 아군(플레이어 포함)을 치료
       let low = null, lf = 0.95;
@@ -287,6 +331,50 @@ function updateAllies(dt, now){
     }
   }
   separate(live);
+}
+// 아군 영웅 연출 (세계 위 2D): 총구 화염, 타이탄 방벽, 메디카 회복 고리, 카게 거합 섬광
+function allyFx(now){
+  for (const a of allies){
+    if (a.dead || !a._marks) continue;
+    const id = a.hero.id, mk = a._marks, vis = !blockedByWall(player.x, player.y, a.x, a.y);
+    if (!vis) continue;
+    if (mk.flash > 0 && mk.muzzle){ const q = projectGround(mk.muzzle[0], mk.muzzle[2], mk.muzzle[1]);
+      if (q){ ctx.globalCompositeOperation = 'lighter'; glowDot(q.x, q.y, Math.max(3, H*0.03/q.depth), id === 'medi' ? '#7ff4ff' : '#ffb35a', mk.flash); ctx.globalCompositeOperation = 'source-over'; } }
+    if (id === 'titan' && (now < a.skillEnd || now-a.skillEnd < 300)) drawAllyBarrier(a, now);
+    if (id === 'medi' && now < a.skillEnd){
+      groundRing(a.x, a.y, 4.5, `rgba(90,255,170,${0.35+0.15*Math.sin(now*0.008)})`, 'rgba(90,255,170,0.05)', 2);
+      const team = (playerDead ? [] : [player]).concat(allies.filter(u => !u.dead));
+      ctx.fillStyle = 'rgba(120,255,180,0.9)';
+      for (const u of team){ if (u === player || Math.hypot(u.x-a.x, u.y-a.y) > 4.5) continue;
+        for (let k=0;k<3;k++){ const ph = (now*0.0008+k/3+u.x)%1, q = projectGround(u.x+Math.sin(k*2.1+now*0.002)*0.12, u.y+Math.cos(k*2.1)*0.12, 0.15+ph*0.6);
+          if (q){ const r = Math.max(2, H*0.012/q.depth)*(1-ph*0.5); ctx.globalAlpha = 1-ph; ctx.fillRect(q.x-r, q.y-r*0.3, r*2, r*0.6); ctx.fillRect(q.x-r*0.3, q.y-r, r*0.6, r*2); } } }
+      ctx.globalAlpha = 1;
+    }
+    if (id === 'kage' && a.iaiFx && now-a.iaiFx < 320){             // 거합: 앞쪽으로 크게 그어지는 푸른 섬광
+      const f = (now-a.iaiFx)/320, pts = [];
+      for (let k=0;k<=12;k++){ const an = a.face-1.1+2.2*k/12, q = projectGround(a.x+Math.cos(an)*0.95, a.y+Math.sin(an)*0.95, 0.32+0.08*Math.sin(k/12*Math.PI)); if (q) pts.push(q); }
+      if (pts.length > 1){ ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+        for (const [w, al] of [[14, 0.25], [6, 0.6], [2, 1]]){ ctx.strokeStyle = `rgba(150,215,255,${al*(1-f)})`; ctx.lineWidth = w; ctx.beginPath(); pts.forEach((q, i) => ctx[i ? 'lineTo' : 'moveTo'](q.x, q.y)); ctx.stroke(); }
+        ctx.restore(); }
+    }
+  }
+}
+// 타이탄 방벽: 타이탄 앞에 세운 육각 벌집 에너지 판 (펼쳐질 때 커지고, 끝나면 흐려짐)
+function drawAllyBarrier(a, now){
+  const k = now < a.skillEnd ? Math.min(1, (now-a.skillT)/300) : Math.max(0, 1-(now-a.skillEnd)/300);
+  if (k <= 0) return;
+  const f = a.anim ? a.anim.yaw : a.face, cx = a.x+Math.cos(f)*0.42, cy = a.y+Math.sin(f)*0.42, rx = -Math.sin(f), ry = Math.cos(f), hw = 0.48*k;
+  const c = [[-hw,0.02],[hw,0.02],[hw,0.78*k],[-hw,0.78*k]].map(([u, h]) => projectGround(cx+rx*u, cy+ry*u, h));
+  if (c.some(q => !q)) return;
+  ctx.save(); ctx.beginPath(); c.forEach((q, i) => ctx[i ? 'lineTo' : 'moveTo'](q.x, q.y)); ctx.closePath();
+  ctx.fillStyle = `rgba(74,168,255,${0.16*k})`; ctx.fill(); ctx.clip();
+  const R = Math.max(5, Math.abs(c[1].x-c[0].x)/7), hx = Math.sqrt(3)*R, x0 = Math.min(...c.map(q => q.x)), x1 = Math.max(...c.map(q => q.x)), y0 = Math.min(...c.map(q => q.y)), y1 = Math.max(...c.map(q => q.y));
+  ctx.beginPath();
+  for (let row=0, y=y0; y<y1+R; row++, y+=R*1.5) for (let x=x0+(row%2?hx/2:0); x<x1+hx; x+=hx)
+    for (let i=0;i<6;i++){ const an = Math.PI/6+i*Math.PI/3; ctx[i ? 'lineTo' : 'moveTo'](x+Math.cos(an)*R, y+Math.sin(an)*R); }
+  ctx.strokeStyle = `rgba(150,210,255,${0.5*k})`; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.restore();
+  ctx.strokeStyle = `rgba(170,220,255,${0.9*k})`; ctx.lineWidth = 2.5; ctx.beginPath(); c.forEach((q, i) => ctx[i ? 'lineTo' : 'moveTo'](q.x, q.y)); ctx.closePath(); ctx.stroke();
 }
 
 // ── 강화 선택 화면 ───────────────────────────────────────────
@@ -330,6 +418,7 @@ function groundRing(x, y, r, stroke, fill, lw){
 // 세계 위에 얹는 것: 거점 고리, 폭격 예고, 총알 줄기, 아군 이름표, 목표 표시
 function modeDrawWorld(now){
   ctx.save(); ctx.lineJoin = 'round';
+  if (allies.length) allyFx(now);
   for (const h of hazards){ const k = Math.min(1, (now-h.t0)/(h.t-h.t0));
     groundRing(h.x, h.y, h.r, `rgba(255,70,50,${0.5+0.5*k})`, `rgba(255,60,40,${0.10+0.22*k})`, 3);
     groundRing(h.x, h.y, h.r*k, 'rgba(255,190,120,0.9)', null, 2); }

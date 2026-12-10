@@ -293,6 +293,7 @@ void main(){
   }
 
 
-  return { load, pose: FP3D.pose, mix: FP3D.mix, drawRig, drawShield, points,
+  const parts = () => st.ready ? { hammer: st.parts.hammer, tex: st.tex } : null;   // 3인칭 영웅이 같은 망치를 씀
+  return { load, parts, pose: FP3D.pose, mix: FP3D.mix, drawRig, drawShield, points,
            get ready(){ return st.ready && FP3D.ready; }, get failed(){ return st.failed; } };
 })();

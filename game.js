@@ -536,9 +536,9 @@ function updateMissiles(dt){
     if(!m.alive) continue;
     for(let s=0;s<stepN && m.alive;s++){
       m.x+=m.dx*m.spd; m.y+=m.dy*m.spd;
-      if(isWall(m.x,m.y)){ explode(m.x,m.y); m.alive=false; break; }
+      if(isWall(m.x,m.y)){ explode(m.x,m.y,m); m.alive=false; break; }
       for(const e of enemies){
-        if(Math.hypot(e.x-m.x,e.y-m.y)<0.45){ explode(m.x,m.y); m.alive=false; break; }
+        if(Math.hypot(e.x-m.x,e.y-m.y)<0.45){ explode(m.x,m.y,m); m.alive=false; break; }
       }
       if(Math.hypot(m.x-player.x,m.y-player.y)>26){ m.alive=false; }
     }
@@ -548,13 +548,14 @@ function updateMissiles(dt){
   for(const b of blasts) b.life-=dt;
   blasts=blasts.filter(b=>b.life>0);
 }
-function explode(x,y){
+function explode(x,y,m){          // m: 터진 미사일 (아군 스파크의 미사일이면 처치는 아군 몫, 강화 배율 없음)
+  const ally = m && m.ally;
   blasts.push({ x, y, life:420, max:420 });
-  shake=Math.max(shake,11);
+  shake=Math.max(shake, ally ? Math.max(0, 9-Math.hypot(x-player.x,y-player.y)*1.5) : 11);
   const R=2.2, DMG=85;
   for(const e of [...enemies]){
     const d=Math.hypot(e.x-x,e.y-y);
-    if(d<R){ e.hp -= DMG*mods.dmg*(1-d/R); e.hitT=performance.now(); if(e.hp<=0) killEnemy(e); }
+    if(d<R){ e.hp -= DMG*(ally?1:mods.dmg)*(1-d/R); e.hitT=performance.now(); if(e.hp<=0) killEnemy(e, ally); }
   }
 }
 const HEAL_PER_SEC = 10.8; // 회복 스킬: 초당 회복량 (모니터 주사율과 무관)
@@ -628,9 +629,11 @@ function render(){
     const bots=[];
     const fl=u=>u.hitT ? Math.max(0,1-(nowT-u.hitT)/120)*0.8 : 0;
     for(const e of enemies) bots.push({ x:e.x, y:e.y, flash:fl(e), scale:e.scale, tint:e.tint, face:e.face });
-    for(const a of allies) if(!a.dead) bots.push({ x:a.x, y:a.y, flash:fl(a), scale:a.scale, blue:true, face:a.face });
-    for(const d of fxDead) bots.push({ x:d.x, y:d.y, fall: Math.max(0.001,Math.min(1,(nowT-d.t)/520)), dir:1, scale:d.scale, tint:d.tint, blue:d.blue });
-    World3D.render(ctx, player, nowT/1000, bots);
+    const extra=[];
+    for(const a of allies) if(!a.dead){ if(heroesOn()) heroItems(a,nowT,0,extra,fl(a)); else bots.push({ x:a.x, y:a.y, flash:fl(a), scale:a.scale, blue:true, face:a.face }); }
+    for(const d of fxDead){ const f=Math.max(0.001,Math.min(1,(nowT-d.t)/520));
+      if(d.ghost && heroesOn()) heroItems(d.ghost,nowT,f,extra,0); else bots.push({ x:d.x, y:d.y, fall:f, dir:1, scale:d.scale, tint:d.tint, blue:d.blue }); }
+    World3D.render(ctx, player, nowT/1000, bots, extra);
     depth = new Array(48);
     for(let r=0;r<48;r++){ const a=player.ang-FOV/2+(r/48)*FOV, ca=Math.cos(a), sa=Math.sin(a); let d=0;
       while(d<22 && !isSightWall(player.x+ca*d, player.y+sa*d)) d+=0.06;
@@ -683,8 +686,8 @@ function render(){
   things.sort((a,b)=>b.d-a.d);
   for(const it of things){
     if(it.t==='e'){ if(m3d) drawEnemyBar3D(it.o,it.d); else if(bots3dOn()) drawBotMaze(it.o,it.d,numRays,colW); else drawEnemy(it.o,it.d,numRays,colW); }
-    else if(it.t==='a'){ if(bots3dOn()) drawBotMaze(it.o,it.d,numRays,colW); else drawEnemy(it.o,it.d,numRays,colW); }
-    else if(it.t==='d'){ if(!m3d){ if(bots3dOn()) drawBotMaze(it.o,it.d,numRays,colW,true); else drawDeadEnemy(it.o,it.d); } }
+    else if(it.t==='a'){ if(heroesOn()) drawHeroMaze(it.o,it.d,numRays,colW,0); else if(bots3dOn()) drawBotMaze(it.o,it.d,numRays,colW); else drawEnemy(it.o,it.d,numRays,colW); }
+    else if(it.t==='d'){ if(!m3d){ if(it.o.ghost && heroesOn()) drawHeroMaze(it.o.ghost,it.d,numRays,colW,Math.max(0.001,Math.min(1,(performance.now()-it.o.t)/520))); else if(bots3dOn()) drawBotMaze(it.o,it.d,numRays,colW,true); else drawDeadEnemy(it.o,it.d); } }
     else if(it.t==='m') drawSprite(it.o,it.d,'missile');
     else drawSprite(it.o,it.d,'blast');
   }
@@ -835,6 +838,35 @@ function drawMinimap(){
 // 미로 맵의 3D 로봇: 적·아군·쓰러지는 로봇을 레이캐스팅 화면의 제자리에 3D로 그림. 벽에 가린 세로 줄은 잘라냄
 if(typeof World3D!=='undefined') World3D.load();
 function bots3dOn(){ return typeof World3D!=='undefined' && World3D.ready; }
+// 거점 점령의 AI 아군: 영웅 전신 3D 모델 (heroes3d.js). 무기 끝 화염·스킬 연출 자리는 a._marks에 남김
+if(typeof Heroes3D!=='undefined') Heroes3D.load();
+function heroesOn(){ return typeof Heroes3D!=='undefined' && Heroes3D.ready && typeof Guns3D!=='undefined' && Guns3D.ready && typeof Titan3D!=='undefined' && Titan3D.ready; }
+function heroItems(a,now,fall,out,flash){
+  const r=Heroes3D.build(a,now,fall); if(!r) return null;
+  a._marks=r.marks;
+  for(const it of r.items) out.push({ m:it.m, tex:it.tex, R:it.R, T:[a.x+it.T[0], it.T[1], a.y+it.T[2]], E:r.E, k: fall ? 1-0.5*fall : 1, flash });
+  return r;
+}
+function drawHeroMaze(a,dist,numRays,colW,fall){
+  if(dist<0.25) return;
+  let ang=Math.atan2(a.y-player.y,a.x-player.x)-player.ang;
+  while(ang<-Math.PI) ang+=2*Math.PI; while(ang>Math.PI) ang-=2*Math.PI;
+  if(Math.abs(ang)>FOV/2+0.45) return;
+  const corr=Math.max(0.2,dist*Math.cos(ang)), unitPx=(H/corr)*0.9, sx=(0.5+ang/FOV)*W, half=0.85*unitPx, now=performance.now();
+  const i0=Math.max(0,Math.floor((sx-half)/colW)), i1=Math.min(numRays-1,Math.ceil((sx+half)/colW));
+  ctx.save(); ctx.beginPath(); let any=false, run=-1;
+  for(let i=i0;i<=i1+1;i++){
+    const vis = i<=i1 && depth[i] > corr-0.15;
+    if(vis && run<0) run=i;
+    if(!vis && run>=0){ ctx.rect(run*colW,0,(i-run)*colW+1,H); any=true; run=-1; }
+  }
+  const r = Heroes3D.build(a,now,fall);               // 가려져도 동작 상태는 계속 갱신
+  if(r) a._marks=r.marks;
+  if(!any || !r){ ctx.restore(); return; }
+  ctx.clip();
+  World3D.itemsAt(ctx, player, r.items, r.E, sx, unitPx, Math.max(0.4,1-dist/16)*(fall?1-0.5*fall:1), a.hitT && !fall ? Math.max(0,1-(now-a.hitT)/120)*0.6 : 0);
+  ctx.restore();
+}
 function drawBotMaze(u,dist,numRays,colW,dead){
   if(dist<0.25) return;
   let ang=Math.atan2(u.y-player.y,u.x-player.x)-player.ang;
